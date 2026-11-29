@@ -2,7 +2,7 @@
 
 Hiroki Sakuma and Masatoshi Okutomi <br>
 **Transactions on Machine Learning Research (TMLR), 2026** <br>
-[arXiv](https://arxiv.org/abs/2606.20856) | [OpenReview](https://openreview.net/forum?id=JSftvBX0lg) | [Bibliography](https://jmlr.org/tmlr/papers/bib/JSftvBX0lg.bib)
+[arXiv](https://arxiv.org/abs/2606.20856) | [OpenReview](https://openreview.net/forum?id=JSftvBX0lg) | [BibTeX](https://jmlr.org/tmlr/papers/bib/JSftvBX0lg.bib)
 
 ## Installation
 
@@ -343,12 +343,13 @@ config, pipeline, checkpoint_file, step = eval_setup(
 
 ```bibtex
 @article{
-    anonymous2026stochastic,
-    title={Stochastic Signed Distance Processes},
-    author={Anonymous},
-    journal={Submitted to Transactions on Machine Learning Research},
-    year={2026},
-    url={https://openreview.net/forum?id=JSftvBX0lg},
-    note={Under review}
+  sakuma2026stochastic,
+  title={Stochastic Signed Distance Processes},
+  author={Hiroki Sakuma and Masatoshi Okutomi},
+  journal={Transactions on Machine Learning Research},
+  issn={2835-8856},
+  year={2026},
+  url={https://openreview.net/forum?id=JSftvBX0lg},
+  note={}
 }
 ```
