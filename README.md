@@ -4,6 +4,10 @@ Hiroki Sakuma and Masatoshi Okutomi <br>
 **Transactions on Machine Learning Research (TMLR), 2026** <br>
 [arXiv](https://arxiv.org/abs/2606.20856) | [OpenReview](https://openreview.net/forum?id=JSftvBX0lg) | [BibTeX](https://jmlr.org/tmlr/papers/bib/JSftvBX0lg.bib)
 
+<div align="center">
+  <video src="https://github.com/user-attachments/assets/5519fc94-812a-4976-9846-6cc98c8a94c1" controls></video>
+</div>
+
 ## Installation
 
 1. Install [uv](https://github.com/astral-sh/uv).
