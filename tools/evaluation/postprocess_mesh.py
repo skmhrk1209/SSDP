@@ -4,11 +4,9 @@ from operator import itemgetter
 from pathlib import Path
 
 import jaxtyping as jt
-import kornia
 import loguru
 import numpy as np
 import scipy.ndimage
-import skimage
 import torch
 import torchvision
 import torchvision.transforms.v2 as transforms
@@ -49,13 +47,26 @@ class MeshPostprocessor:
         return foreground_masks
 
     @jaxtyped()
+    def _dilate(
+        self,
+        foreground_masks: jt.Float[torch.Tensor, " H W "],
+    ) -> jt.Float[torch.Tensor, " H W "]:
+        dtype = foreground_masks.dtype
+        device = foreground_masks.device
+        foreground_masks = foreground_masks.cpu().numpy()
+        foreground_masks = foreground_masks > self.foreground_threshold
+        outside_distances = scipy.ndimage.distance_transform_edt(~foreground_masks)
+        foreground_masks = outside_distances <= self.dilation_kernel_radius
+        foreground_masks = torch.as_tensor(foreground_masks, dtype=dtype, device=device)
+        return foreground_masks
+
+    @jaxtyped()
     def _mask_vertices(
         self,
         vertex_positions: jt.Float[torch.Tensor, " N 3 "],
         foreground_masks: jt.Float[torch.Tensor, " B 1 H W "],
         intrinsic_matrices: jt.Float[torch.Tensor, " B 4 4 "],
         extrinsic_matrices: jt.Float[torch.Tensor, " B 4 4 "],
-        dilation_chunk_size: int = 1,
     ) -> jt.Bool[torch.Tensor, " N "]:
         if self.fill_foreground_holes:
             foreground_masks = foreground_masks.squeeze(1)
@@ -63,15 +74,9 @@ class MeshPostprocessor:
             foreground_masks = foreground_masks.unsqueeze(1)
 
         if self.dilation_kernel_radius:
-            dilation_kernel = skimage.morphology.disk(self.dilation_kernel_radius)
-            dilation_kernel = foreground_masks.new_tensor(dilation_kernel)
-            dilation_function = torch.vmap(
-                func=kornia.morphology.dilation,
-                chunk_size=dilation_chunk_size,
-            )
-            foreground_masks = foreground_masks.unsqueeze(1)
-            foreground_masks = dilation_function(foreground_masks, kernel=dilation_kernel)
             foreground_masks = foreground_masks.squeeze(1)
+            foreground_masks = torch.stack(list(map(self._dilate, foreground_masks)), dim=0)
+            foreground_masks = foreground_masks.unsqueeze(1)
 
         foreground_masks = nn.functional.pad(
             foreground_masks,
