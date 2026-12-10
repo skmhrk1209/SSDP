@@ -58,7 +58,7 @@ class SphereConfig:
             r = (2 * i + j + k) % len(colors)
             g = (i + 2 * j + k) % len(colors)
             b = (i + j + 2 * k) % len(colors)
-            mesh.visual.vertex_colors = colors[[r, g, b]]
+            mesh.visual.vertex_colors = colors[..., [r, g, b]]
         mesh: trimesh.Trimesh = trimesh.util.concatenate(meshes)
         return mesh
 

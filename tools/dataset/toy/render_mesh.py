@@ -67,6 +67,7 @@ class MaterialType(enum.StrEnum):
 @dataclasses.dataclass
 class MaterialConfig:
     material_type: MaterialType
+    two_sided_material: bool = False
     use_mesh_attribute: bool = False
     mesh_attribute_key: str = "vertex_color"
     diffuse_reflectance: tuple[float, float, float] = (0.5, 0.5, 0.5)
@@ -142,6 +143,12 @@ class MaterialConfig:
                         distribution=self.normal_distribution,
                         sample_visible=self.sample_visible_normals,
                     )
+
+        if self.two_sided_material:
+            material = dict(
+                type="twosided",
+                material=material,
+            )
 
         material = mi.load_dict(material)
 
@@ -357,7 +364,7 @@ class ShapeConfig:
                     pose_config = self.transform_config.pose_config
                     scale_factors = self.transform_config.scale_factors
                     pose = pose_config.instantiate().matrix.numpy()
-                    rotation_matrix, translation_vector = np.split(pose[:3, ...], [3], axis=-1)
+                    rotation_matrix, translation_vector = np.split(pose[..., :3, :], [3], axis=-1)
                     quaternion_vector = Rotation.from_matrix(rotation_matrix).as_quat(
                         scalar_first=True
                     )
@@ -532,7 +539,7 @@ class SensorConfig:
         default_factory=SamplerConfig,
     )
 
-    def instantiate(self) -> mi.Sensor:
+    def instantiate(self) -> mi.ProjectiveCamera:
         sensor = dict(
             type=self.sensor_type,
             near_clip=self.clip_range[0],
@@ -767,7 +774,7 @@ class MeshRenderer:
         for shape in scene.shapes():
             if shape.is_mesh() and shape.has_attribute("vertex_color"):
                 rgba = np.asarray(shape.attribute_buffer("vertex_color"))
-                rgb = rgba.reshape(-1, 4)[:, :3] / 255.0
+                rgb = rgba.reshape(-1, 4)[..., :3] / 255.0
                 shape.remove_attribute("vertex_color")
                 shape.add_attribute("vertex_color", 3, rgb.ravel())
 
@@ -786,11 +793,11 @@ class MeshRenderer:
             for elevation in np.linspace(
                 *self.elevation_range,
                 self.num_elevation_views + 2,
-            )[1:-1]
+            )[..., 1:-1]
             for azimuth in np.linspace(
                 *self.azimuth_range,
                 self.num_azimuth_views + 1,
-            )[:-1]
+            )[..., :-1]
         ]
 
         frames = []
@@ -816,20 +823,22 @@ class MeshRenderer:
             output_file.parent.mkdir(parents=True, exist_ok=True)
             image.write(str(output_file))
 
-            pose_matrix = sensor.m_to_world.matrix.numpy().squeeze(-1)
-            pose_matrix = pose_matrix @ np.diag([-1.0, -1.0, 1.0, 1.0])
-
-            [sensor] = scene.sensors()
             width, height = sensor.film().size()
             intrinsic_matrix = sensor.projection_transform().matrix.numpy().squeeze(-1)
             intrinsic_matrix = intrinsic_matrix @ np.diag([-1.0, -1.0, 1.0, 1.0])
             intrinsic_matrix = np.diag([width, height, 1.0, 1.0]) @ intrinsic_matrix
-            intrinsic_matrix = scipy.linalg.block_diag(intrinsic_matrix[:3, :3], np.ones((1, 1)))
+            intrinsic_matrix = scipy.linalg.block_diag(
+                intrinsic_matrix[..., :3, :3],
+                np.ones((1, 1)),
+            )
+
+            extrinsic_matrix = sensor.m_to_world.matrix.numpy().squeeze(-1)
+            extrinsic_matrix = extrinsic_matrix @ np.diag([-1.0, -1.0, 1.0, 1.0])
 
             frame = dict(
                 rgb_path=str(output_file.relative_to(self.output_dir)),
-                camtoworld=pose_matrix.tolist(),
                 intrinsics=intrinsic_matrix.tolist(),
+                camtoworld=extrinsic_matrix.tolist(),
             )
             frames.append(frame)
 

@@ -10,11 +10,11 @@ import numpy as np
 import scipy.ndimage
 import skimage
 import torch
-import torch.nn as nn
 import torchvision
 import torchvision.transforms.v2 as transforms
 import trimesh
 import tyro
+from torch import nn
 
 from nerfstudio.utils.eval_utils import eval_setup
 from ssdp.utils.jaxtyping import jaxtyped
@@ -51,10 +51,10 @@ class MeshPostprocessor:
     @jaxtyped()
     def _mask_vertices(
         self,
-        vertices: jt.Float[torch.Tensor, " N 3 "],
+        vertex_positions: jt.Float[torch.Tensor, " N 3 "],
         foreground_masks: jt.Float[torch.Tensor, " B 1 H W "],
-        extrinsic_matrices: jt.Float[torch.Tensor, " B 4 4 "],
         intrinsic_matrices: jt.Float[torch.Tensor, " B 4 4 "],
+        extrinsic_matrices: jt.Float[torch.Tensor, " B 4 4 "],
         dilation_chunk_size: int = 1,
     ) -> jt.Bool[torch.Tensor, " N "]:
         if self.fill_foreground_holes:
@@ -91,18 +91,18 @@ class MeshPostprocessor:
         intrinsic_matrices = padding_matrix @ intrinsic_matrices
         projection_matrices = intrinsic_matrices @ extrinsic_matrices
 
-        vertices = nn.functional.pad(vertices, (0, 1), mode="constant", value=1.0)
-        vertices = torch.einsum("...ij,nj->...ni", projection_matrices, vertices)
+        vertex_positions = nn.functional.pad(vertex_positions, (0, 1), mode="constant", value=1.0)
+        vertex_positions = vertex_positions @ projection_matrices.mT
 
-        while vertices.shape[-1] > 2:
-            vertices = vertices[..., :-1] / (depths := vertices[..., -1:])
+        while vertex_positions.shape[-1] > 2:
+            vertex_positions = vertex_positions[..., :-1] / (depths := vertex_positions[..., -1:])
 
         image_size = foreground_masks.new_tensor(foreground_masks.shape[-2:])
-        vertices = vertices / (image_size.flip(-1) - 1) * 2.0 - 1.0
+        vertex_positions = vertex_positions / (image_size.flip(-1) - 1) * 2.0 - 1.0
 
         foreground_masks = nn.functional.grid_sample(
             input=foreground_masks,
-            grid=vertices.unsqueeze(-2),
+            grid=vertex_positions.unsqueeze(-2),
             mode="nearest",
             padding_mode="border",
             align_corners=True,
@@ -135,14 +135,15 @@ class MeshPostprocessor:
         height: int = meta_data["height"]
 
         unnorm_matrix = torch.as_tensor(meta_data["worldtogt"])
-        norm_matrix = torch.linalg.inv(unnorm_matrix)
+        norm_matrix: torch.Tensor = torch.linalg.inv(unnorm_matrix)
 
-        pose_matrices = torch.as_tensor(list(map(itemgetter("camtoworld"), meta_data["frames"])))
-
-        extrinsic_matrices = torch.linalg.inv(pose_matrices)
         intrinsic_matrices = torch.as_tensor(
-            list(map(itemgetter("intrinsics"), meta_data["frames"]))
+            data=list(map(itemgetter("intrinsics"), meta_data["frames"])),
         )
+        extrinsic_matrices = torch.as_tensor(
+            data=list(map(itemgetter("camtoworld"), meta_data["frames"])),
+        )
+        extrinsic_matrices: torch.Tensor = torch.linalg.inv(extrinsic_matrices)
 
         if self.use_foreground_masks:
             foreground_files: list[str] = list(
@@ -170,23 +171,23 @@ class MeshPostprocessor:
         if not self.input_normalized_mesh:
             mesh = mesh.apply_transform(norm_matrix.numpy())
         elif transform_matrix is not None:
-            untransform_matrix = torch.linalg.inv(transform_matrix)
+            untransform_matrix: torch.Tensor = torch.linalg.inv(transform_matrix)
             mesh = mesh.apply_transform(untransform_matrix.numpy())
 
         foreground_masks = foreground_masks.to(self.device)
-        extrinsic_matrices = extrinsic_matrices.to(self.device)
         intrinsic_matrices = intrinsic_matrices.to(self.device)
+        extrinsic_matrices = extrinsic_matrices.to(self.device)
 
-        mesh_vertices = foreground_masks.new_tensor(mesh.vertices)
-        vert_mask = self._mask_vertices(
-            vertices=mesh_vertices,
+        vertex_positions = foreground_masks.new_tensor(mesh.vertices)
+        vertex_mask = self._mask_vertices(
+            vertex_positions=vertex_positions,
             foreground_masks=foreground_masks,
-            extrinsic_matrices=extrinsic_matrices,
             intrinsic_matrices=intrinsic_matrices,
+            extrinsic_matrices=extrinsic_matrices,
         )
 
-        vert_mask = vert_mask.cpu().numpy()
-        face_mask = np.all(vert_mask[mesh.faces], axis=-1)
+        vertex_mask = vertex_mask.cpu().numpy()
+        face_mask = np.all(vertex_mask[mesh.faces, ...], axis=1)
 
         mesh.update_faces(face_mask)
         mesh.remove_unreferenced_vertices()

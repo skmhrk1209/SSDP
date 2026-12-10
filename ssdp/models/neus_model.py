@@ -277,7 +277,7 @@ class NeuSModel(NeuSFactoModel):
         target_colors: jt.Float[torch.Tensor, " *B 3 "],
     ) -> jt.Float[torch.Tensor, " "]:
         ColorDistribution = self.config.color_distribution_type.get()
-        color_distributions = ColorDistribution(loc=mean_colors, scale=1.0)
+        color_distributions = ColorDistribution(mean_colors, scale=1.0)
         color_nll_losses = -color_distributions.log_prob(target_colors)
         color_nll_losses = torch.sum(color_nll_losses, dim=-1)
         color_nll_loss = torch.mean(color_nll_losses)
@@ -286,8 +286,8 @@ class NeuSModel(NeuSFactoModel):
     @jaxtyped()
     def _color_nlml_loss(
         self,
-        foreground_colors: jt.Float[torch.Tensor, " *B S 3 "],
-        foreground_weights: jt.Float[torch.Tensor, " *B S 1 "],
+        foreground_colors: jt.Float[torch.Tensor, " *B T 3 "],
+        foreground_weights: jt.Float[torch.Tensor, " *B T 1 "],
         background_colors: jt.Float[torch.Tensor, " *B 3 "],
         background_weights: jt.Float[torch.Tensor, " *B 1 "],
         target_colors: jt.Float[torch.Tensor, " *B 3 "],
@@ -307,7 +307,7 @@ class NeuSModel(NeuSFactoModel):
             dim=-2,
         )
         ColorDistribution = self.config.color_distribution_type.get()
-        color_distributions = ColorDistribution(loc=mean_colors, scale=1.0)
+        color_distributions = ColorDistribution(mean_colors, scale=1.0)
         color_nll_losses = -color_distributions.log_prob(target_colors.unsqueeze(-2))
         color_nll_losses = torch.sum(color_nll_losses, dim=-1, keepdim=True)
         log_mixture_weights = torch.log(torch.clamp(mixture_weights, min=1.0e-6))
@@ -318,7 +318,7 @@ class NeuSModel(NeuSFactoModel):
     @jaxtyped()
     def _foreground_mask_loss(
         self,
-        foreground_weights: jt.Float[torch.Tensor, " *B S 1 "],
+        foreground_weights: jt.Float[torch.Tensor, " *B T 1 "],
         foreground_masks: jt.Float[torch.Tensor, " *B 1 "],
         epsilon: float = 1.0e-3,
     ) -> jt.Float[torch.Tensor, " "]:
@@ -336,7 +336,7 @@ class NeuSModel(NeuSFactoModel):
     ) -> jt.Float[torch.Tensor, " "]:
         sdf_grad_norms: torch.Tensor = torch.linalg.vector_norm(sdf_gradients, ord=2, dim=-1)
         GradNormDistribution = self.config.grad_norm_distribution_type.get()
-        grad_norm_distribution = GradNormDistribution(loc=sdf_grad_norms, scale=1.0)
+        grad_norm_distribution = GradNormDistribution(sdf_grad_norms, scale=1.0)
         eikonal_losses = -grad_norm_distribution.log_prob(sdf_grad_norms.new_ones(()))
         eikonal_loss = torch.mean(eikonal_losses)
         return eikonal_loss
@@ -347,7 +347,7 @@ class NeuSModel(NeuSFactoModel):
         sdf_laplacians: jt.Float[torch.Tensor, " *B 1 "],
     ) -> jt.Float[torch.Tensor, " "]:
         LaplacianDistribution = self.config.laplacian_distribution_type.get()
-        laplacian_distribution = LaplacianDistribution(loc=sdf_laplacians, scale=1.0)
+        laplacian_distribution = LaplacianDistribution(sdf_laplacians, scale=1.0)
         curvature_losses = -laplacian_distribution.log_prob(sdf_laplacians.new_zeros(()))
         curvature_loss = torch.mean(curvature_losses)
         return curvature_loss
@@ -441,11 +441,16 @@ class NeuSModel(NeuSFactoModel):
                         device=self.device,
                     )
                     positions = torch.lerp(
-                        input=self.field.aabb[0, ...],
-                        end=self.field.aabb[1, ...],
+                        input=self.scene_box.aabb[0, ...],
+                        end=self.scene_box.aabb[1, ...],
                         weight=positions,
                     )
-                    sdf_values = self.field.sdf(positions)
+
+                    with torch.set_grad_enabled(
+                        not self.field.config.numerical_gradient or self.training
+                    ):
+                        positions.requires_grad_(not self.field.config.numerical_gradient)
+                        sdf_values = self.field.sdf(positions)
 
                     if self.field.config.numerical_gradient and self.config.curvature_loss_mult:
                         sdf_gradients, sdf_laplacians = self.field.numerical_gradient(

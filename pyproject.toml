@@ -32,13 +32,15 @@ dev = [
     "pyright>=1.1.414",
 ]
 ext = [
-    "tinycudann",
+    "tinycudann>=2.0",
 ]
 
 [tool.uv]
 default-groups = ["dev"]
-no-build-isolation-package = ["tinycudann"]
 environments = ["platform_machine != 'arm64'"]
+no-build-isolation-package = [
+    "tinycudann",
+]
 constraint-dependencies = [
     "open3d<0.20", # open3d >= 0.20 requires glibc >= 2.35; TSUBAME 4 has 2.34
 ]

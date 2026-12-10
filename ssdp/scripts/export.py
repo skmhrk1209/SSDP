@@ -27,8 +27,8 @@ class MarchingCubesExporter:
         mesh = generate_mesh_with_multires_marching_cubes(
             geometry_callable_field=lambda positions: model.field.sdf(positions).squeeze(-1),
             resolution=self.resolution,
-            bounding_box_min=tuple(model.field.aabb[0, ...].tolist()),
-            bounding_box_max=tuple(model.field.aabb[1, ...].tolist()),
+            bounding_box_min=tuple(model.scene_box.aabb[0, ...].tolist()),
+            bounding_box_max=tuple(model.scene_box.aabb[1, ...].tolist()),
             isosurface_threshold=self.threshold,
         )
 

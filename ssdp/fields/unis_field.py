@@ -10,7 +10,7 @@ from typing import Any, override
 
 import jaxtyping as jt
 import torch
-import torch.nn as nn
+from torch import nn
 
 from nerfstudio.cameras.rays import RaySamples
 from nerfstudio.field_components.field_heads import FieldHeadNames
