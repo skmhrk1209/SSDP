@@ -1,6 +1,6 @@
 import dataclasses
 import json
-from operator import itemgetter
+import operator
 from pathlib import Path
 
 import jaxtyping as jt
@@ -143,16 +143,16 @@ class MeshPostprocessor:
         norm_matrix: torch.Tensor = torch.linalg.inv(unnorm_matrix)
 
         intrinsic_matrices = torch.as_tensor(
-            data=list(map(itemgetter("intrinsics"), meta_data["frames"])),
+            data=list(map(operator.itemgetter("intrinsics"), meta_data["frames"])),
         )
         extrinsic_matrices = torch.as_tensor(
-            data=list(map(itemgetter("camtoworld"), meta_data["frames"])),
+            data=list(map(operator.itemgetter("camtoworld"), meta_data["frames"])),
         )
         extrinsic_matrices: torch.Tensor = torch.linalg.inv(extrinsic_matrices)
 
         if self.use_foreground_masks:
             foreground_files: list[str] = list(
-                map(itemgetter("foreground_mask"), meta_data["frames"])
+                map(operator.itemgetter("foreground_mask"), meta_data["frames"])
             )
             foreground_masks = torch.stack(
                 [

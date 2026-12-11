@@ -191,8 +191,8 @@ uv run export \
 
 ```bash
 uv run python tools/evaluation/postprocess_mesh.py \
-    --meta-file=${SCENE_DIR}/meta_data.json \
     --mesh-file=${EXPERIMENT_DIR}/nerfstudio/export/mesh.ply \
+    --meta-file=${SCENE_DIR}/meta_data.json \
     --config-file=${EXPERIMENT_DIR}/nerfstudio/config.yml \
     --output-file=${EXPERIMENT_DIR}/nerfstudio/export/mesh_unmasked.ply
 ```
@@ -201,8 +201,8 @@ uv run python tools/evaluation/postprocess_mesh.py \
 
 ```bash
 uv run python tools/evaluation/postprocess_mesh.py \
-    --meta-file=${SCENE_DIR}/meta_data.json \
     --mesh-file=${EXPERIMENT_DIR}/nerfstudio/export/mesh.ply \
+    --meta-file=${SCENE_DIR}/meta_data.json \
     --config-file=${EXPERIMENT_DIR}/nerfstudio/config.yml \
     --output-file=${EXPERIMENT_DIR}/nerfstudio/export/mesh_masked.ply \
     --use-foreground-masks \
@@ -236,8 +236,8 @@ uv run python external/lego_eval/evaluations/evaluate_3d.py ...
 
 ```bash
 uv run python tools/evaluation/evaluate_uq_metrics.py \
+    --mesh-file=${SCENE_DIR}/mesh/gt_mesh.ply \
     --meta-file=${SCENE_DIR}/meta_data.json \
-    --target-mesh-file=${SCENE_DIR}/mesh/gt_mesh.ply \
     --config-file=${EXPERIMENT_DIR}/nerfstudio/config.yml \
     --output-file=${EXPERIMENT_DIR}/nerfstudio/evaluation/depth/metrics.json \
     --ray-interval=5.0
@@ -247,8 +247,8 @@ uv run python tools/evaluation/evaluate_uq_metrics.py \
 
 ```bash
 uv run python tools/evaluation/evaluate_uq_metrics.py \
+    --mesh-file=${SCENE_DIR}/mesh/gt_mesh.ply \
     --meta-file=${SCENE_DIR}/meta_data.json \
-    --target-mesh-file=${SCENE_DIR}/mesh/gt_mesh.ply \
     --config-file=${EXPERIMENT_DIR}/nerfstudio/config.yml \
     --output-file=${EXPERIMENT_DIR}/nerfstudio/evaluation/depth/metrics.json \
     --ray-interval=0.005

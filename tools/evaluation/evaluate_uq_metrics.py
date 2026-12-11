@@ -1,7 +1,7 @@
 import collections
 import dataclasses
 import json
-from operator import itemgetter
+import operator
 from pathlib import Path
 from typing import Any
 
@@ -157,7 +157,7 @@ def _compute_brier_score(
 
 @dataclasses.dataclass
 class UQMetricEvaluator:
-    target_mesh_file: Path
+    mesh_file: Path
     meta_file: Path
     config_file: Path
     output_file: Path
@@ -188,11 +188,11 @@ class UQMetricEvaluator:
     @torch.no_grad()
     def _eval_single_metrics(
         self,
+        mesh: trimesh.Trimesh,
         field: SDFField,
         camera: Cameras,
         sampler: Sampler,
         collider: SceneCollider,
-        target_mesh: trimesh.Trimesh,
         foreground_mask: jt.Float[torch.Tensor, " 1 H W "],
         norm_scale_factor: float = 1.0,
     ) -> dict[str, list[torch.Tensor]]:
@@ -212,7 +212,7 @@ class UQMetricEvaluator:
             coords=pixel_coords,
         )
 
-        intersector = RayMeshIntersector(target_mesh, scale_to_box=False)
+        intersector = RayMeshIntersector(mesh, scale_to_box=False)
         intersections, ray_indices, _ = intersector.intersects_location(
             ray_origins=camera_ray_bundle.origins.cpu().numpy(),
             ray_directions=camera_ray_bundle.directions.cpu().numpy(),
@@ -335,11 +335,11 @@ class UQMetricEvaluator:
     @jaxtyped()
     def _eval_average_metrics(
         self,
+        mesh: trimesh.Trimesh,
         field: SDFField,
         sampler: Sampler,
         collider: SceneCollider,
         dataloader: FixedIndicesEvalDataloader,
-        target_mesh: trimesh.Trimesh,
         foreground_masks: jt.Float[torch.Tensor, " B 1 H W "],
         norm_scale_factor: float = 1.0,
     ) -> dict[str, torch.Tensor]:
@@ -353,11 +353,11 @@ class UQMetricEvaluator:
         ):
             foreground_mask = foreground_mask.to(camera.device)
             single_metrics = self._eval_single_metrics(
+                mesh=mesh,
                 field=field,
                 camera=camera,
                 sampler=sampler,
                 collider=collider,
-                target_mesh=target_mesh,
                 foreground_mask=foreground_mask,
                 norm_scale_factor=norm_scale_factor,
             )
@@ -410,7 +410,7 @@ class UQMetricEvaluator:
 
         if self.use_foreground_masks:
             foreground_files: list[str] = list(
-                map(itemgetter("foreground_mask"), meta_data["frames"])
+                map(operator.itemgetter("foreground_mask"), meta_data["frames"])
             )
             foreground_masks = torch.stack(
                 [
@@ -429,8 +429,8 @@ class UQMetricEvaluator:
         else:
             foreground_masks = torch.ones(len(meta_data["frames"]), 1, height, width)
 
-        target_mesh = trimesh.load_mesh(self.target_mesh_file)
-        target_mesh = target_mesh.apply_transform(norm_matrix.numpy())
+        mesh = trimesh.load_mesh(self.mesh_file)
+        mesh = mesh.apply_transform(norm_matrix.numpy())
 
         # NOTE: Do the same thing as what is done in `ns-eval`.
         # https://github.com/nerfstudio-project/nerfstudio/blob/v1.1.5/nerfstudio/scripts/eval.py#L50
@@ -443,7 +443,7 @@ class UQMetricEvaluator:
         scene_aabb = model.collider.scene_box.aabb
 
         if self.use_tight_aabb:
-            object_aabb = scene_aabb.new_tensor(target_mesh.bounds)
+            object_aabb = scene_aabb.new_tensor(mesh.bounds)
 
             scene_aabb_min, scene_aabb_max = scene_aabb
             object_aabb_min, object_aabb_max = object_aabb
@@ -471,11 +471,11 @@ class UQMetricEvaluator:
         )
 
         metrics = self._eval_average_metrics(
+            mesh=mesh,
             field=model.field,
             sampler=sampler,
             collider=collider,
             dataloader=dataloader,
-            target_mesh=target_mesh,
             foreground_masks=foreground_masks,
             norm_scale_factor=norm_scale_factor,
         )
