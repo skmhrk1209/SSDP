@@ -5,6 +5,10 @@ Hiroki Sakuma and Masatoshi Okutomi <br>
 [arXiv](https://arxiv.org/abs/2606.20856) | [OpenReview](https://openreview.net/forum?id=JSftvBX0lg) | [BibTeX](https://jmlr.org/tmlr/papers/bib/JSftvBX0lg.bib)
 
 <div align="center">
+  <img src="https://github.com/user-attachments/assets/27a227e0-d5fd-4542-b9f2-2923f40e6221">
+</div>
+
+<div align="center">
   <video src="https://github.com/user-attachments/assets/a585823f-6794-45f1-9d63-3c9e8bcd5502" controls></video>
 </div>
 
