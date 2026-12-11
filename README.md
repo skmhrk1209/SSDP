@@ -10,19 +10,27 @@ Hiroki Sakuma and Masatoshi Okutomi <br>
 
 ## Installation
 
-1. Install [uv](https://github.com/astral-sh/uv).
+1. Clone this repository.
+
+```bash
+git clone --recursive https://github.com/skmhrk1209/SSDP.git
+```
+
+2. Install [uv](https://github.com/astral-sh/uv).
 
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh
 ```
 
-2. Install this project.
+3. Install this project.
 
 Our project is built on [Nerfstudio](https://github.com/nerfstudio-project/nerfstudio).
 
 ```bash
 uv sync --frozen && uv sync --frozen --group ext
 ```
+
+The `ext` group builds [tiny-cuda-nn](https://github.com/NVlabs/tiny-cuda-nn) from source, which requires the CUDA Toolkit and a C++ compiler (see its [requirements](https://github.com/NVlabs/tiny-cuda-nn#requirements)).
 
 ## Datasets
 
@@ -49,10 +57,10 @@ datasets
 │           └── Points
 └── nerfstudio
     └── sdfstudio
-        └── dtu         # <--- <ROOT_DIR>
+        └── dtu         # <--- <DATASET_DIR>
             ├── scan24
             ├── ...
-            ├── scanXXX # <--- <SCENE_DIR>
+            ├── scanXXX # <--- <SCENE_NAME>
             ├── ...
             └── scan122
 ```
@@ -63,17 +71,34 @@ Since the original metadata loads the downsampled low-resolution (384x384) image
 
 ```bash
 uv run python tools/dataset/dtu/restore_image_size.py \
-    --root-dir=${ROOT_DIR}
+    --root-dir="${DATASET_DIR}"
 ```
 
-5. (Optional) Perform Poisson surface reconstruction to obtain the GT meshes.
+5. (Optional) Perform Poisson surface reconstruction and filter out vertices outside the visual hull to obtain the GT meshes.
 
 GT meshes are needed for evaluating the learned first-passage distribution for each ray with the uncertainty quantification metrics reported in the paper.
 
 ```bash
 uv run python tools/evaluation/reconstruct_surface.py \
-    --point-file=${DTU_DIR}/Points/stl/stl${SCENE_ID}_total.ply \
-    --output-file=${SCENE_DIR}/mesh/gt_mesh.ply
+    --point-file="${DTU_DIR}/Points/stl/stl$(printf "%03d" "${SCENE_NAME#scan}")_total.ply" \
+    --output-file="${DATASET_DIR}/${SCENE_NAME}/mesh/gt_mesh.ply"
+
+uv run python tools/evaluation/postprocess_mesh.py \
+    --mesh-file="${DATASET_DIR}/${SCENE_NAME}/mesh/gt_mesh.ply" \
+    --meta-file="${DATASET_DIR}/${SCENE_NAME}/meta_data.json" \
+    --output-file="${DATASET_DIR}/${SCENE_NAME}/mesh/gt_mesh.ply" \
+    --no-input-normalized-mesh \
+    --use-foreground-masks
+```
+
+For reproducibility, the GT meshes used in the paper are available on [Hugging Face Hub](https://huggingface.co/datasets/skmhrk1209/SSDP).
+
+```bash
+uv run hf download skmhrk1209/SSDP \
+    --repo-type=dataset \
+    --revision=v1.0.0 \
+    --include="dtu/*" \
+    --local-dir="$(dirname "${DATASET_DIR}")"
 ```
 
 ### [MobileBrick](https://github.com/ActiveVisionLab/MobileBrick)
@@ -86,11 +111,11 @@ uv run python tools/evaluation/reconstruct_surface.py \
 datasets
 └── nerfstudio
     └── sdfstudio
-        └── lego            # <--- <ROOT_DIR>
-            └── test
+        └── lego
+            └── test        # <--- <DATASET_DIR>
                 ├── aston
                 ├── ...
-                ├── XXX     # <--- <SCENE_DIR>
+                ├── XXX     # <--- <SCENE_NAME>
                 ├── ...
                 └── space_shuttle
 ```
@@ -99,7 +124,7 @@ datasets
 
 ```bash
 uv run python tools/dataset/lego/create_meta_data.py \
-    --root-dir=${ROOT_DIR}
+    --root-dir="${DATASET_DIR}"
 ```
 
 ## Training
@@ -109,12 +134,12 @@ Use `-h` to see all available command-line arguments.
 
 ```bash
 MODEL_NAME=ssdp-facto
-uv run train ${MODEL_NAME} \
-    --output-dir=${OUTPUT_DIR} \
-    --project-name=${PROJECT_NAME} \
-    --experiment-name=${EXPERIMENT_NAME} \
+uv run train "${MODEL_NAME}" \
+    --output-dir="${OUTPUT_DIR}" \
+    --project-name="${PROJECT_NAME}" \
+    --experiment-name="${EXPERIMENT_NAME}" \
     custom-sdfstudio-data \
-        --data=${SCENE_DIR}
+        --data="${DATASET_DIR}/${SCENE_NAME}"
 ```
 
 All artifacts are saved to `${OUTPUT_DIR}/${PROJECT_NAME}/${MODEL_NAME}/${EXPERIMENT_NAME}/${TIMESTAMP}` =: `EXPERIMENT_DIR`.
@@ -180,8 +205,8 @@ Add `--schedule-scale-factor=4` for the 4x training schedule reported in the pap
 
 ```bash
 uv run export \
-    --config-file=${EXPERIMENT_DIR}/nerfstudio/config.yml \
-    --output-file=${EXPERIMENT_DIR}/nerfstudio/export/mesh.ply \
+    --config-file="${EXPERIMENT_DIR}/nerfstudio/config.yml" \
+    --output-file="${EXPERIMENT_DIR}/nerfstudio/export/mesh.ply" \
     --resolution=512
 ```
 
@@ -191,20 +216,20 @@ uv run export \
 
 ```bash
 uv run python tools/evaluation/postprocess_mesh.py \
-    --mesh-file=${EXPERIMENT_DIR}/nerfstudio/export/mesh.ply \
-    --meta-file=${SCENE_DIR}/meta_data.json \
-    --config-file=${EXPERIMENT_DIR}/nerfstudio/config.yml \
-    --output-file=${EXPERIMENT_DIR}/nerfstudio/export/mesh_unmasked.ply
+    --mesh-file="${EXPERIMENT_DIR}/nerfstudio/export/mesh.ply" \
+    --meta-file="${DATASET_DIR}/${SCENE_NAME}/meta_data.json" \
+    --config-file="${EXPERIMENT_DIR}/nerfstudio/config.yml" \
+    --output-file="${EXPERIMENT_DIR}/nerfstudio/export/mesh_unmasked.ply"
 ```
 
 - Masked Protocol
 
 ```bash
 uv run python tools/evaluation/postprocess_mesh.py \
-    --mesh-file=${EXPERIMENT_DIR}/nerfstudio/export/mesh.ply \
-    --meta-file=${SCENE_DIR}/meta_data.json \
-    --config-file=${EXPERIMENT_DIR}/nerfstudio/config.yml \
-    --output-file=${EXPERIMENT_DIR}/nerfstudio/export/mesh_masked.ply \
+    --mesh-file="${EXPERIMENT_DIR}/nerfstudio/export/mesh.ply" \
+    --meta-file="${DATASET_DIR}/${SCENE_NAME}/meta_data.json" \
+    --config-file="${EXPERIMENT_DIR}/nerfstudio/config.yml" \
+    --output-file="${EXPERIMENT_DIR}/nerfstudio/export/mesh_masked.ply" \
     --use-foreground-masks \
     --keep-largest-component
 ```
@@ -217,9 +242,9 @@ uv run python tools/evaluation/postprocess_mesh.py \
 
 ```bash
 uv run python external/dtu_eval/eval.py \
-    --data=${EXPERIMENT_DIR}/nerfstudio/export/mesh_unmasked.ply \
-    --dataset_dir=${DTU_DIR} \
-    --scan=${SCENE_ID}
+    --data="${EXPERIMENT_DIR}/nerfstudio/export/mesh_unmasked.ply" \
+    --dataset_dir="${DTU_DIR}" \
+    --scan="${SCENE_NAME#scan}"
 ```
 
 - MobileBrick
@@ -236,10 +261,10 @@ uv run python external/lego_eval/evaluations/evaluate_3d.py ...
 
 ```bash
 uv run python tools/evaluation/evaluate_uq_metrics.py \
-    --mesh-file=${SCENE_DIR}/mesh/gt_mesh.ply \
-    --meta-file=${SCENE_DIR}/meta_data.json \
-    --config-file=${EXPERIMENT_DIR}/nerfstudio/config.yml \
-    --output-file=${EXPERIMENT_DIR}/nerfstudio/evaluation/depth/metrics.json \
+    --mesh-file="${DATASET_DIR}/${SCENE_NAME}/mesh/gt_mesh.ply" \
+    --meta-file="${DATASET_DIR}/${SCENE_NAME}/meta_data.json" \
+    --config-file="${EXPERIMENT_DIR}/nerfstudio/config.yml" \
+    --output-file="${EXPERIMENT_DIR}/nerfstudio/evaluation/depth/metrics.json" \
     --ray-interval=5.0
 ```
 
@@ -247,10 +272,10 @@ uv run python tools/evaluation/evaluate_uq_metrics.py \
 
 ```bash
 uv run python tools/evaluation/evaluate_uq_metrics.py \
-    --mesh-file=${SCENE_DIR}/mesh/gt_mesh.ply \
-    --meta-file=${SCENE_DIR}/meta_data.json \
-    --config-file=${EXPERIMENT_DIR}/nerfstudio/config.yml \
-    --output-file=${EXPERIMENT_DIR}/nerfstudio/evaluation/depth/metrics.json \
+    --mesh-file="${DATASET_DIR}/${SCENE_NAME}/mesh/gt_mesh.ply" \
+    --meta-file="${DATASET_DIR}/${SCENE_NAME}/meta_data.json" \
+    --config-file="${EXPERIMENT_DIR}/nerfstudio/config.yml" \
+    --output-file="${EXPERIMENT_DIR}/nerfstudio/evaluation/depth/metrics.json" \
     --ray-interval=0.005
 ```
 
@@ -309,13 +334,14 @@ They were produced with [v1.0.0](https://github.com/skmhrk1209/SSDP/tree/v1.0.0)
 ### Usage
 
 Download the checkpoints to `OUTPUT_DIR`.
-They are organized in the same way as in [Training](#training), where `PROJECT_NAME` is the dataset name with the training schedule (e.g., `dtu-1x`) and `EXPERIMENT_NAME` is the scene name (e.g., `scan24`).
+They are organized in the same way as in [Training](#training), where `DATASET_NAME` is the dataset name with the training schedule, i.e., `dtu-1x`, `dtu-4x`, or `lego-1x`.
 
 ```bash
 uv run hf download skmhrk1209/SSDP \
+    --repo-type=model \
     --revision=v1.0.0 \
-    --include="${PROJECT_NAME}/${MODEL_NAME}/${EXPERIMENT_NAME}/*" \
-    --local-dir=${OUTPUT_DIR}
+    --include="${DATASET_NAME}/${MODEL_NAME}/${SCENE_NAME}/*" \
+    --local-dir="${OUTPUT_DIR}"
 ```
 
 The downloaded checkpoints can be used for rendering, evaluation, and so on through the Nerfstudio API.
@@ -326,14 +352,16 @@ from pathlib import Path
 from nerfstudio.engine.trainer import TrainerConfig
 from nerfstudio.utils.eval_utils import eval_setup
 
-SCENE_DIR = Path(...)
+DATASET_DIR = Path(...)
+SCENE_NAME = ...
+
 OUTPUT_DIR = Path(...)
 EXPERIMENT_DIR = Path(...)
 
 
 def update_config(config: TrainerConfig) -> TrainerConfig:
+    config.pipeline.datamanager.dataparser.data = DATASET_DIR / SCENE_NAME
     config.output_dir = OUTPUT_DIR
-    config.pipeline.datamanager.dataparser.data = SCENE_DIR
     return config
 
 
@@ -347,13 +375,13 @@ config, pipeline, checkpoint_file, step = eval_setup(
 
 ```bibtex
 @article{
-  sakuma2026stochastic,
-  title={Stochastic Signed Distance Processes},
-  author={Hiroki Sakuma and Masatoshi Okutomi},
-  journal={Transactions on Machine Learning Research},
-  issn={2835-8856},
-  year={2026},
-  url={https://openreview.net/forum?id=JSftvBX0lg},
-  note={}
+    sakuma2026stochastic,
+    title={Stochastic Signed Distance Processes},
+    author={Hiroki Sakuma and Masatoshi Okutomi},
+    journal={Transactions on Machine Learning Research},
+    issn={2835-8856},
+    year={2026},
+    url={https://openreview.net/forum?id=JSftvBX0lg},
+    note={}
 }
 ```
