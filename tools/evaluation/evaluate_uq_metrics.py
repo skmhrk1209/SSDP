@@ -10,13 +10,13 @@ import loguru
 import numpy as np
 import scipy.ndimage
 import torch
-import torch.nn as nn
 import torchvision
 import torchvision.transforms.v2 as transforms
 import tqdm
 import trimesh
 import tyro
 from matplotlib import colors
+from torch import nn
 from trimesh.ray.ray_pyembree import RayMeshIntersector
 
 from nerfstudio.cameras.cameras import Cameras
@@ -35,10 +35,10 @@ from ssdp.utils.jaxtyping import jaxtyped
 
 @jaxtyped()
 def _searchsorted(
-    input: jt.Shaped[torch.Tensor, " *R S "],
-    value: jt.Shaped[torch.Tensor, " *R "],
+    input: jt.Shaped[torch.Tensor, " *B T "],
+    value: jt.Shaped[torch.Tensor, " *B "],
     **kwargs: Any,
-) -> jt.Int[torch.Tensor, " *R "]:
+) -> jt.Int[torch.Tensor, " *B "]:
     return torch.searchsorted(
         sorted_sequence=input,
         input=value.unsqueeze(-1),
@@ -48,10 +48,10 @@ def _searchsorted(
 
 @jaxtyped()
 def _gather(
-    input: jt.Shaped[torch.Tensor, " *R S "],
-    index: jt.Int[torch.Tensor, " *R "],
+    input: jt.Shaped[torch.Tensor, " *B T "],
+    index: jt.Int[torch.Tensor, " *B "],
     **kwargs: Any,
-) -> jt.Shaped[torch.Tensor, " *R "]:
+) -> jt.Shaped[torch.Tensor, " *B "]:
     return torch.gather(
         input=input,
         index=index.unsqueeze(-1),
@@ -62,11 +62,11 @@ def _gather(
 
 @jaxtyped()
 def _compute_mae(
-    left_bins: jt.Float[torch.Tensor, " *R S "],
-    right_bins: jt.Float[torch.Tensor, " *R S "],
-    probabilities: jt.Float[torch.Tensor, " *R S "],
-    observed_values: jt.Float[torch.Tensor, " *R "],
-) -> jt.Float[torch.Tensor, " *R "]:
+    left_bins: jt.Float[torch.Tensor, " *B T "],
+    right_bins: jt.Float[torch.Tensor, " *B T "],
+    probabilities: jt.Float[torch.Tensor, " *B T "],
+    observed_values: jt.Float[torch.Tensor, " *B "],
+) -> jt.Float[torch.Tensor, " *B "]:
     values = (left_bins + right_bins) / 2.0
     expectations = torch.sum(probabilities * values, dim=-1)
     maes = nn.functional.l1_loss(
@@ -79,10 +79,10 @@ def _compute_mae(
 
 @jaxtyped()
 def _compute_nll(
-    observed_left_bins: jt.Float[torch.Tensor, " *R "],
-    observed_right_bins: jt.Float[torch.Tensor, " *R "],
-    observed_probabilities: jt.Float[torch.Tensor, " *R "],
-) -> jt.Float[torch.Tensor, " *R "]:
+    observed_left_bins: jt.Float[torch.Tensor, " *B "],
+    observed_right_bins: jt.Float[torch.Tensor, " *B "],
+    observed_probabilities: jt.Float[torch.Tensor, " *B "],
+) -> jt.Float[torch.Tensor, " *B "]:
     nlls = -torch.log(torch.clamp(observed_probabilities, min=1.0e-6))
     nlls += torch.log(torch.clamp(observed_right_bins - observed_left_bins, min=1.0e-6))
     return nlls
@@ -90,11 +90,11 @@ def _compute_nll(
 
 @jaxtyped()
 def _compute_crps(
-    left_bins: jt.Float[torch.Tensor, " *R S "],
-    right_bins: jt.Float[torch.Tensor, " *R S "],
-    cdf_values: jt.Float[torch.Tensor, " *R S+1 "],
-    observed_values: jt.Float[torch.Tensor, " *R "],
-) -> jt.Float[torch.Tensor, " *R "]:
+    left_bins: jt.Float[torch.Tensor, " *B T "],
+    right_bins: jt.Float[torch.Tensor, " *B T "],
+    cdf_values: jt.Float[torch.Tensor, " *B T+1 "],
+    observed_values: jt.Float[torch.Tensor, " *B "],
+) -> jt.Float[torch.Tensor, " *B "]:
     boundaries = torch.cat([left_bins, right_bins[..., -1:]], dim=-1)
     step_values = observed_values.unsqueeze(-1) <= boundaries
     losses = nn.functional.mse_loss(
@@ -110,7 +110,7 @@ def _compute_crps(
 
 @jaxtyped()
 def _compute_ece(
-    observed_cdf_values: jt.Float[torch.Tensor, " R "],
+    observed_cdf_values: jt.Float[torch.Tensor, " B "],
     num_calib_bins: int,
 ) -> jt.Float[torch.Tensor, " "]:
     observed_cdf_values = torch.sort(observed_cdf_values).values
@@ -120,7 +120,7 @@ def _compute_ece(
         steps=num_calib_bins + 1,
         dtype=observed_cdf_values.dtype,
         device=observed_cdf_values.device,
-    )[1:-1]
+    )[..., 1:-1]
     empirical_counts = torch.searchsorted(observed_cdf_values, expected_probabilities, right=True)
     empirical_probabilities = empirical_counts / len(observed_cdf_values)
     ece = nn.functional.l1_loss(empirical_probabilities, expected_probabilities)
@@ -129,10 +129,10 @@ def _compute_ece(
 
 @jaxtyped()
 def _compute_sharpness(
-    left_bins: jt.Float[torch.Tensor, " *R S "],
-    right_bins: jt.Float[torch.Tensor, " *R S "],
-    probabilities: jt.Float[torch.Tensor, " *R S "],
-) -> jt.Float[torch.Tensor, " *R "]:
+    left_bins: jt.Float[torch.Tensor, " *B T "],
+    right_bins: jt.Float[torch.Tensor, " *B T "],
+    probabilities: jt.Float[torch.Tensor, " *B T "],
+) -> jt.Float[torch.Tensor, " *B "]:
     values = (left_bins + right_bins) / 2.0
     expectations = torch.sum(probabilities * values, dim=-1)
     values = (left_bins**2.0 + left_bins * right_bins + right_bins**2.0) / 3.0
@@ -144,9 +144,9 @@ def _compute_sharpness(
 
 @jaxtyped()
 def _compute_brier_score(
-    probabilities: jt.Float[torch.Tensor, " *R "],
-    observed_labels: jt.Float[torch.Tensor, " *R "],
-) -> jt.Float[torch.Tensor, " *R "]:
+    probabilities: jt.Float[torch.Tensor, " *B "],
+    observed_labels: jt.Float[torch.Tensor, " *B "],
+) -> jt.Float[torch.Tensor, " *B "]:
     brier_scores = nn.functional.mse_loss(
         input=probabilities,
         target=observed_labels,
@@ -195,7 +195,7 @@ class UQMetricEvaluator:
         target_mesh: trimesh.Trimesh,
         foreground_mask: jt.Float[torch.Tensor, " 1 H W "],
         norm_scale_factor: float = 1.0,
-    ) -> jt.PyTree[jt.Float[torch.Tensor, " ?R "], " T "]:
+    ) -> dict[str, list[torch.Tensor]]:
         foreground_mask = foreground_mask.squeeze(0)
         boundary_distances = self._distance_transform(foreground_mask)
         non_boundary_mask = boundary_distances > self.boundary_threshold
@@ -223,14 +223,12 @@ class UQMetricEvaluator:
         camera_intersections = intersections.new_zeros(*camera_ray_bundle.shape, 3)
         camera_intersections[ray_indices, ...] = intersections
 
-        camera_observed_depths = (
-            torch.linalg.vecdot(
-                x=camera_intersections - camera_ray_bundle.origins,
-                y=camera_ray_bundle.directions,
-                dim=-1,
-            )
-            / norm_scale_factor
+        camera_observed_depths: torch.Tensor = torch.linalg.vecdot(
+            x=camera_intersections - camera_ray_bundle.origins,
+            y=camera_ray_bundle.directions,
+            dim=-1,
         )
+        camera_observed_depths /= norm_scale_factor
 
         camera_intersection_mask = intersections.new_zeros(
             *camera_ray_bundle.shape,
@@ -344,7 +342,7 @@ class UQMetricEvaluator:
         target_mesh: trimesh.Trimesh,
         foreground_masks: jt.Float[torch.Tensor, " B 1 H W "],
         norm_scale_factor: float = 1.0,
-    ) -> jt.PyTree[jt.Float[torch.Tensor, " "], " T "]:
+    ) -> dict[str, torch.Tensor]:
         multi_metrics = collections.defaultdict(list)
 
         for (camera, _), foreground_mask in tqdm.tqdm(
@@ -406,7 +404,7 @@ class UQMetricEvaluator:
         height: int = meta_data["height"]
 
         unnorm_matrix = torch.as_tensor(meta_data["worldtogt"])
-        norm_matrix = torch.linalg.inv(unnorm_matrix)
+        norm_matrix: torch.Tensor = torch.linalg.inv(unnorm_matrix)
         if transform_matrix is not None:
             norm_matrix = transform_matrix @ norm_matrix
 
@@ -461,7 +459,7 @@ class UQMetricEvaluator:
 
         collider = AABBBoxCollider(SceneBox(scene_aabb))
 
-        norm_scale_factors = torch.linalg.norm(norm_matrix[:3, :3], dim=0)
+        norm_scale_factors = torch.linalg.norm(norm_matrix[..., :3, :3], dim=-2)
         norm_scale_factor = torch.amin(norm_scale_factors).item()
         ray_interval = self.ray_interval * norm_scale_factor
         max_distance = collider.scene_box.get_diagonal_length()

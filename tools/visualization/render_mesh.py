@@ -6,18 +6,19 @@ import itertools
 import json
 import math
 from pathlib import Path
+from typing import Any
 
 import kornia
 import loguru
 import mitsuba as mi
 import numpy as np
 import torch
-import torch.nn as nn
 import tqdm
 import trimesh
 import tyro
 from matplotlib import colors
 from scipy.spatial.transform import Rotation
+from torch import nn
 
 from nerfstudio.utils.eval_utils import eval_setup
 from ssdp.models import NeuSModel
@@ -66,6 +67,7 @@ class MaterialType(enum.StrEnum):
 @dataclasses.dataclass
 class MaterialConfig:
     material_type: MaterialType
+    two_sided_material: bool = False
     use_mesh_attribute: bool = False
     mesh_attribute_key: str = "vertex_color"
     diffuse_reflectance: tuple[float, float, float] = (0.5, 0.5, 0.5)
@@ -141,6 +143,12 @@ class MaterialConfig:
                         distribution=self.normal_distribution,
                         sample_visible=self.sample_visible_normals,
                     )
+
+        if self.two_sided_material:
+            material = dict(
+                type="twosided",
+                material=material,
+            )
 
         material = mi.load_dict(material)
 
@@ -356,7 +364,7 @@ class ShapeConfig:
                     pose_config = self.transform_config.pose_config
                     scale_factors = self.transform_config.scale_factors
                     pose = pose_config.instantiate().matrix.numpy()
-                    rotation_matrix, translation_vector = np.split(pose[:3, ...], [3], axis=-1)
+                    rotation_matrix, translation_vector = np.split(pose[..., :3, :], [3], axis=-1)
                     quaternion_vector = Rotation.from_matrix(rotation_matrix).as_quat(
                         scalar_first=True
                     )
@@ -531,7 +539,7 @@ class SensorConfig:
         default_factory=SamplerConfig,
     )
 
-    def instantiate(self) -> mi.Sensor:
+    def instantiate(self) -> mi.ProjectiveCamera:
         sensor = dict(
             type=self.sensor_type,
             near_clip=self.clip_range[0],
@@ -632,6 +640,7 @@ class MeshRenderer:
     meta_file: Path
     config_file: Path
     output_dir: Path
+    frame_indices: tuple[int, ...] | None = None
 
     scene_config: SceneConfig = dataclasses.field(
         default_factory=lambda: SceneConfig(
@@ -717,7 +726,7 @@ class MeshRenderer:
         height: int = meta_data["height"]
 
         unnorm_matrix = torch.as_tensor(meta_data["worldtogt"])
-        norm_matrix = torch.linalg.inv(unnorm_matrix)
+        norm_matrix: torch.Tensor = torch.linalg.inv(unnorm_matrix)
         if transform_matrix is not None:
             norm_matrix = transform_matrix @ norm_matrix
 
@@ -741,69 +750,50 @@ class MeshRenderer:
         )
 
         scene = self.scene_config.instantiate()
-        params = mi.traverse(scene)
+
+        frames: list[dict[str, Any]] = meta_data["frames"]
+
+        if self.frame_indices:
+            frames = list(map(frames.__getitem__, self.frame_indices))
+
+        def get_light_origin(
+            extrinsic_matrix: torch.Tensor,
+            x_angle: float,
+            y_angle: float,
+            distance: float,
+        ) -> tuple[float, float, float]:
+            x_axis_angle = extrinsic_matrix.new_tensor([[1.0, 0.0, 0.0]]) * math.radians(x_angle)
+            y_axis_angle = extrinsic_matrix.new_tensor([[0.0, 1.0, 0.0]]) * math.radians(y_angle)
+            [x_rotation_matrix] = kornia.geometry.axis_angle_to_rotation_matrix(x_axis_angle)
+            [y_rotation_matrix] = kornia.geometry.axis_angle_to_rotation_matrix(y_axis_angle)
+            mesh_centroid = extrinsic_matrix.new_tensor(mesh.centroid)
+            camera_direction = extrinsic_matrix[..., :-1, -1] - mesh_centroid
+            camera_direction = nn.functional.normalize(camera_direction, dim=-1) * distance
+            light_direction = (
+                extrinsic_matrix[..., :-1, :-1]
+                @ y_rotation_matrix
+                @ x_rotation_matrix
+                @ extrinsic_matrix[..., :-1, :-1].mT
+                @ camera_direction
+            )
+            light_origin = mesh_centroid + light_direction
+            light_origin = tuple(light_origin.tolist())
+            return light_origin
 
         for frame in tqdm.tqdm(
-            iterable=meta_data["frames"],
+            iterable=frames,
             colour=colors.to_hex("dodgerblue"),
             desc="Rendering the mesh...",
         ):
-            pose_matrix = torch.as_tensor(frame["camtoworld"])
-            pose_matrix = pose_matrix @ torch.diag(pose_matrix.new_tensor([-1.0, -1.0, 1.0, 1.0]))
-            if transform_matrix is not None:
-                pose_matrix = transform_matrix @ pose_matrix
-
             intrinsic_matrix = torch.as_tensor(frame["intrinsics"])
+            fx, cx, cy = intrinsic_matrix[..., [0, 0, 1], [0, 2, 2]].tolist()
 
-            def _get_light_origin(
-                x_angle: float,
-                y_angle: float,
-                distance: float = 3.0,
-                pose_matrix: torch.Tensor = pose_matrix,
-            ) -> tuple[float, float, float]:
-                x_axis_angle = pose_matrix.new_tensor([[1.0, 0.0, 0.0]]) * math.radians(x_angle)
-                y_axis_angle = pose_matrix.new_tensor([[0.0, 1.0, 0.0]]) * math.radians(y_angle)
-                [x_rotation_matrix] = kornia.geometry.axis_angle_to_rotation_matrix(x_axis_angle)
-                [y_rotation_matrix] = kornia.geometry.axis_angle_to_rotation_matrix(y_axis_angle)
-                mesh_centroid = pose_matrix.new_tensor(mesh.centroid)
-                camera_direction = pose_matrix[..., :-1, -1] - mesh_centroid
-                camera_direction = nn.functional.normalize(camera_direction, dim=-1) * distance
-                light_direction = (
-                    pose_matrix[..., :-1, :-1]
-                    @ y_rotation_matrix
-                    @ x_rotation_matrix
-                    @ pose_matrix[..., :-1, :-1].T
-                    @ camera_direction
-                )
-                light_origin = mesh_centroid + light_direction
-                light_origin = tuple(light_origin.tolist())
-                return light_origin
-
-            key_light_transform_config = dataclasses.replace(
-                self.scene_config.emitter_configs["key_light"].transform_config,
-                pose_config=dataclasses.replace(
-                    self.scene_config.emitter_configs["key_light"].transform_config.pose_config,
-                    origin=_get_light_origin(45.0, 45.0),
-                    target=mesh.centroid,
-                ),
+            extrinsic_matrix = torch.as_tensor(frame["camtoworld"])
+            extrinsic_matrix = extrinsic_matrix @ torch.diag(
+                extrinsic_matrix.new_tensor([-1.0, -1.0, 1.0, 1.0])
             )
-            fill_light_transform_config = dataclasses.replace(
-                self.scene_config.emitter_configs["fill_light"].transform_config,
-                pose_config=dataclasses.replace(
-                    self.scene_config.emitter_configs["fill_light"].transform_config.pose_config,
-                    origin=_get_light_origin(-45.0, -45.0),
-                    target=mesh.centroid,
-                ),
-            )
-
-            key_light_transform = key_light_transform_config.instantiate()
-            fill_light_transform = fill_light_transform_config.instantiate()
-
-            params["key_light.to_world"] = key_light_transform
-            params["fill_light.to_world"] = fill_light_transform
-            params.update()
-
-            fx, cx, cy = intrinsic_matrix[[0, 0, 1], [0, 2, 2]].tolist()
+            if transform_matrix is not None:
+                extrinsic_matrix = transform_matrix @ extrinsic_matrix
 
             sensor = mi.load_dict(
                 dict(
@@ -815,7 +805,7 @@ class MeshRenderer:
                     principal_point_offset_y=(height / 2.0 - cy) / height,
                     near_clip=self.scene_config.sensor_config.clip_range[0],
                     far_clip=self.scene_config.sensor_config.clip_range[1],
-                    to_world=mi.ScalarTransform4f(pose_matrix),
+                    to_world=mi.ScalarTransform4f(extrinsic_matrix),
                     film=dataclasses.replace(
                         self.scene_config.sensor_config.film_config,
                         image_size=(width, height),
@@ -823,6 +813,31 @@ class MeshRenderer:
                     sampler=self.scene_config.sensor_config.sampler_config.instantiate(),
                 )
             )
+
+            key_light_transform_config = dataclasses.replace(
+                self.scene_config.emitter_configs["key_light"].transform_config,
+                pose_config=dataclasses.replace(
+                    self.scene_config.emitter_configs["key_light"].transform_config.pose_config,
+                    origin=get_light_origin(extrinsic_matrix, 45.0, 45.0, 3.0),
+                    target=mesh.centroid,
+                ),
+            )
+            fill_light_transform_config = dataclasses.replace(
+                self.scene_config.emitter_configs["fill_light"].transform_config,
+                pose_config=dataclasses.replace(
+                    self.scene_config.emitter_configs["fill_light"].transform_config.pose_config,
+                    origin=get_light_origin(extrinsic_matrix, -45.0, -45.0, 3.0),
+                    target=mesh.centroid,
+                ),
+            )
+
+            key_light_transform = key_light_transform_config.instantiate()
+            fill_light_transform = fill_light_transform_config.instantiate()
+
+            params = mi.traverse(scene)
+            params["key_light.to_world"] = key_light_transform
+            params["fill_light.to_world"] = fill_light_transform
+            params.update()
 
             image = mi.render(scene, sensor=sensor)
 

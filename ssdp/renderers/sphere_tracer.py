@@ -1,11 +1,12 @@
 from collections.abc import Callable
-from typing import override
+from typing import Any, override
 
 import jaxtyping as jt
 import torch
 from torch import nn
 
 from nerfstudio.data.scene_box import SceneBox
+from ssdp.utils.function import signature_of
 from ssdp.utils.jaxtyping import jaxtyped
 
 
@@ -132,3 +133,8 @@ class SphereTracer(nn.Module):
                 )
 
         return surface_positions, convergence_masks
+
+    @signature_of(forward)
+    @override
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        return super().__call__(*args, **kwargs)

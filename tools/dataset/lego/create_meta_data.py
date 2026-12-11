@@ -73,17 +73,17 @@ class MetaDataCreator:
             image_file = f"image/{frame_id}.jpg"
             mask_file = f"mask/{frame_id}.png"
 
-            pose_file = input_scene_dir / "pose" / f"{frame_id}.txt"
-            pose_matrix = np.loadtxt(pose_file)
-            pose_matrix = norm_matrix @ pose_matrix
-
             intrinsic_file = input_scene_dir / "intrinsic" / f"{frame_id}.txt"
             intrinsic_matrix = np.loadtxt(intrinsic_file)
             intrinsic_matrix = _expand_matrix_3x3_to_4x4(intrinsic_matrix)
 
+            extrinsic_file = input_scene_dir / "pose" / f"{frame_id}.txt"
+            extrinsic_matrix = np.loadtxt(extrinsic_file)
+            extrinsic_matrix = norm_matrix @ extrinsic_matrix
+
             depth_scale_factor = 1.0
             if self.orthogonalize_extrinsics:
-                extrinsic_matrix = np.linalg.inv(pose_matrix)
+                extrinsic_matrix = np.linalg.inv(extrinsic_matrix)
                 projection_matrix = intrinsic_matrix @ extrinsic_matrix
                 (
                     intrinsic_matrix,
@@ -91,20 +91,20 @@ class MetaDataCreator:
                     translation_vector,
                     *_,
                 ) = cv.decomposeProjectionMatrix(projection_matrix[..., :-1, :])
-                translation_vector = translation_vector.squeeze(-1)
-                translation_vector = translation_vector[..., :-1] / translation_vector[..., -1:]
-                pose_matrix = _expand_matrix_3x3_to_4x4(rotation_matrix.T)
-                pose_matrix[..., :-1, -1] = translation_vector
                 if self.normalize_intrinsics:
                     depth_scale_factor = intrinsic_matrix[..., -1, -1].item()
                     intrinsic_matrix /= depth_scale_factor
                 intrinsic_matrix = _expand_matrix_3x3_to_4x4(intrinsic_matrix)
+                translation_vector = translation_vector.squeeze(-1)
+                translation_vector = translation_vector[..., :-1] / translation_vector[..., -1:]
+                extrinsic_matrix = _expand_matrix_3x3_to_4x4(rotation_matrix.T)
+                extrinsic_matrix[..., :-1, -1] = translation_vector
 
             output_frame = dict(
                 rgb_path=image_file,
                 foreground_mask=mask_file,
-                camtoworld=pose_matrix.tolist(),
                 intrinsics=intrinsic_matrix.tolist(),
+                camtoworld=extrinsic_matrix.tolist(),
                 depth_scale_factor=depth_scale_factor,
             )
             output_frames.append(output_frame)
