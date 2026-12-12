@@ -19,7 +19,7 @@ from ssdp.fields.unis_field import UNISKernelType
 
 from . import _fields, _models  # noqa: F401
 from ._base import create_trainer_config
-from ._registory import FIELD_REGISTORY, MODEL_REGISTORY, OPTIMIZERS_REGISTORY
+from ._registry import FIELD_REGISTRY, MODEL_REGISTRY, OPTIMIZERS_REGISTRY
 from ._utils import asdict
 
 
@@ -44,11 +44,11 @@ def create_method_config(
     model_entry: _ModelEntry,
     field_entry: _FieldEntry,
 ) -> None:
-    model_config_factory = MODEL_REGISTORY[model_entry.name]
-    field_config_factory = FIELD_REGISTORY[field_entry.name]
+    model_config_factory = MODEL_REGISTRY[model_entry.name]
+    field_config_factory = FIELD_REGISTRY[field_entry.name]
     optimizers_config_factory = toolz.compose(
-        OPTIMIZERS_REGISTORY[model_entry.name],
-        OPTIMIZERS_REGISTORY[field_entry.name],
+        OPTIMIZERS_REGISTRY[model_entry.name],
+        OPTIMIZERS_REGISTRY[field_entry.name],
     )
 
     base_trainer_config = create_trainer_config(_BASE_TRAINER_CONFIG)
@@ -133,7 +133,7 @@ _MODEL_ENTRIES = [
     ),
 ]
 
-_FIELD_ETNRIES = [
+_FIELD_ENTRIES = [
     _FieldEntry(
         name="neus_field",
         display_name="NeuS",
@@ -181,7 +181,7 @@ _FIELD_ETNRIES = [
 collections.deque(
     itertools.starmap(
         create_method_config,
-        itertools.product(_MODEL_ENTRIES, _FIELD_ETNRIES),
+        itertools.product(_MODEL_ENTRIES, _FIELD_ENTRIES),
     ),
     maxlen=0,
 )

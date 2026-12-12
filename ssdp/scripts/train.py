@@ -16,7 +16,7 @@ from ssdp.utils import distributed
 
 def train(config: CustomTrainerConfig) -> None:
     # ================================================================
-    # Setup the logger.
+    # Set up the logger.
 
     loguru.logger.remove()
     loguru.logger.add(
