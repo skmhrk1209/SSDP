@@ -96,8 +96,8 @@ class NeuSField(SDFField):
         self.set_cos_anneal_ratio(cos_anneal_ratio)
 
     @deprecated(
-        "`SDF.set_cos_anneal_ratio` is deprecated. "
-        "Please specify `NeuSConfig.cos_anneal_end_ratio` instead."
+        "`NeuSField.set_cos_anneal_ratio` is deprecated. "
+        "Please specify `NeuSFieldConfig.cos_anneal_end_ratio` instead."
     )
     @override
     def set_cos_anneal_ratio(self, _: float) -> None:
@@ -201,7 +201,8 @@ class NeuSField(SDFField):
         return outputs
 
     @deprecated(
-        "`SDF.forward_geonetwork` is deprecated. Please use `SDF.forward_geo_network` instead."
+        "`NeuSField.forward_geonetwork` is deprecated. "
+        "Please use `NeuSField.forward_geo_network` instead."
     )
     @override
     def forward_geonetwork(self, *args: Any, **kwargs: Any) -> Any:
@@ -239,7 +240,10 @@ class NeuSField(SDFField):
         outputs = self.sigmoid(outputs)
         return outputs
 
-    @deprecated("`SDF.get_colors` is deprecated. Please use `SDF.forward_color_network` instead.")
+    @deprecated(
+        "`NeuSField.get_colors` is deprecated. "
+        "Please use `NeuSField.forward_color_network` instead."
+    )
     @override
     def get_colors(self, *args: Any, **kwargs: Any) -> Any:
         return self.forward_color_network(*args, **kwargs)

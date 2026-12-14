@@ -81,7 +81,7 @@ class OaVField(NeuSField):
         pdf_values = torch.exp(sdf_distributions.log_prob(sdf_means.new_zeros(())))
         cdf_values = sdf_distributions.cdf(sdf_means.new_zeros(()))
         # NOTE: The official implementation of OaV omits the gradient norm term,
-        # assuming the SDF sarisfy the Eikonal equation.
+        # assuming the SDF satisfies the Eikonal equation.
         # https://github.com/cmu-ci-lab/volumetric_opaque_solids/blob/main/models/attenuation_coefficient.py#L106
         densities = pdf_values / torch.clamp(1.0 - cdf_values, min=1.0e-6)
         return densities

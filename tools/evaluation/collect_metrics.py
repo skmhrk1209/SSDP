@@ -40,7 +40,7 @@ class MetricsCollector:
         r"-(.+)"
     )
 
-    criteria: str = "unmasked_average_distance"
+    criterion: str = "unmasked_average_distance"
     selection_op: SelectionOp = SelectionOp.MEDIAN
     median_mode: MedianMode = MedianMode.LOWER
 
@@ -89,16 +89,16 @@ class MetricsCollector:
         return indices
 
     def _select_model(self, metrics: pd.DataFrame) -> pd.DataFrame:
-        isna = metrics[self.criteria].isna()
+        isna = metrics[self.criterion].isna()
         if isna.any():
             for _, row in metrics[isna].iterrows():
                 loguru.logger.warning(
-                    f"Missing criteria <{self.criteria}> for <{row['metric_dir']}>."
+                    f"Missing criterion <{self.criterion}> for <{row['metric_dir']}>."
                 )
             metrics = metrics[~isna]
 
         groups = metrics.groupby(["model_name", "scene_name"])
-        groups = groups[self.criteria]
+        groups = groups[self.criterion]
 
         match self.selection_op:
             case self.SelectionOp.MIN:
