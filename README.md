@@ -2,7 +2,7 @@
 
 Hiroki Sakuma and Masatoshi Okutomi <br>
 **Transactions on Machine Learning Research (TMLR), 2026** <br>
-[arXiv](https://arxiv.org/abs/2606.20856) | [OpenReview](https://openreview.net/forum?id=JSftvBX0lg) | [BibTeX](https://jmlr.org/tmlr/papers/bib/JSftvBX0lg.bib)
+[Project Page](https://hirokisakuma.com/SSDP-Project-Page) | [arXiv](https://arxiv.org/abs/2606.20856) | [OpenReview](https://openreview.net/forum?id=JSftvBX0lg) | [BibTeX](https://jmlr.org/tmlr/papers/bib/JSftvBX0lg.bib)
 
 <div align="center">
   <img src="https://github.com/user-attachments/assets/27a227e0-d5fd-4542-b9f2-2923f40e6221">
