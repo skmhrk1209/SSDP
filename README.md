@@ -9,7 +9,7 @@ Hiroki Sakuma and Masatoshi Okutomi <br>
 </div>
 
 <div align="center">
-  <video src="https://github.com/user-attachments/assets/a585823f-6794-45f1-9d63-3c9e8bcd5502" controls></video>
+  <video src="https://github.com/user-attachments/assets/5274fc9e-5468-4c2f-b92b-d9ff60b48389" controls></video>
 </div>
 
 ## Installation
